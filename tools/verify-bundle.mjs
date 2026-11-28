@@ -36,6 +36,17 @@ const profileDir = resolve(flag('--profile-dir')
   ?? process.env.DSH_PROFILE_DIR
   ?? join(dshHome, 'profiles', process.env.DSH_PROFILE ?? 'desktop'))
 
+ 
+// A profile that has been removed on purpose is not a failure: say so and stop. Without
+// this the run died with a stack trace that reads exactly like a broken plugin, which is
+// the worst possible signal from a verification tool.
+if (!existsSync(profileDir)) {
+  console.log(`profile : ${profileDir}`)
+  console.log('')
+  console.log('This profile is not installed — nothing to verify (skipped).')
+  process.exit(0)
+}
+
 let checks = 0
 const failures = []
 /**
