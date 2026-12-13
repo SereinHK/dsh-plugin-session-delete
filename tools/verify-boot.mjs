@@ -69,7 +69,9 @@ function readGraph(origin) {
     const req = request(`${origin}/plugins/events`, { headers: { accept: 'text/event-stream' } }, (res) => {
       if (res.statusCode !== 200) {
         res.resume()
-        reject(new Error(`${origin} answered ${String(res.statusCode)}`))
+        reject(new Error(res.statusCode === 404
+          ? `${origin} does not serve /plugins/events (404) — this DSH moved or dropped the plugin graph; use verify-live.mjs, which asks for the served bundle directly`
+          : `${origin} answered ${String(res.statusCode)}`))
         return
       }
       let buffer = ''
@@ -129,7 +131,7 @@ if (scan) {
   console.log('')
   console.log('Check the origin your window reports as location.href, not the one this shell')
   console.log('advertises: on a machine running both, they are different instances.')
-  process.exit(0)
+  end(0)
 }
 
 const graph = await readGraph(baseUrl)
@@ -143,7 +145,7 @@ console.log(`batches    : ${batches.map((batch) => `${batch.phase}:${String((bat
 
 if (list) {
   for (const entry of entries) console.log(`  ${entry.id}`)
-  process.exit(0)
+  end(0)
 }
 
 const entry = entries.find((candidate) => candidate.id === id)
@@ -155,7 +157,7 @@ if (entry === undefined) {
   console.log('Either the composition has not been rebuilt since the row was written (restart')
   console.log('this instance), or this instance runs a different profile from the one the')
   console.log('plugin was installed into. `--scan` lists every instance and what it carries.')
-  process.exit(1)
+  end(1)
 }
 
 console.log(`result     : '${id}' is mounted`)
@@ -169,9 +171,24 @@ console.log(`external   : ${entry.external === undefined ? '(seed modules only)'
 const carrying = batches.filter((batch) => (batch.entries ?? []).includes(id))
 if (carrying.length === 0) {
   console.log('delivered  : NO — no batch carries it, so the page is never told to load it')
-  process.exit(1)
+  end(1)
 }
 for (const batch of carrying) {
   console.log(`delivered  : ${batch.phase} batch, ${String((batch.entries ?? []).length)} entries`)
 }
-process.exit(0)
+end(0)
+/**
+ * End the run without racing the SSE connection's teardown.
+ *
+ * `process.exit()` while undici is still closing the socket trips a libuv assertion on
+ * Windows — `!(handle->flags & UV_HANDLE_CLOSING)`, src\win\async.c — which prints a crash
+ * after a perfectly complete report and turns a good exit 0 into exit 1. Yielding one short
+ * turn lets the socket finish closing first.
+ *
+ * @param code - the exit code to report.
+ */
+function end(code) {
+  setTimeout(() => {
+    process.exit(code)
+  }, 50)
+}
